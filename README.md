@@ -1,8 +1,8 @@
 # ⚡ agy-statusbar
 
-Barra de status **premium e funcional** para o **Agy CLI** (Antigravity CLI da Google), escrita em Python puro — sem dependências externas.
+Barra de status **payload-first** em Python 3.10+ puro (zero dependências externas) para o **Antigravity CLI (`agy` v1.5.x)**.
 
-Exibe em tempo real: quota de API, contexto utilizado, modelo ativo, branch Git, RAM e muito mais — tudo em cápsulas visuais com emojis ou Nerd Fonts.
+Exibe em tempo real: disponibilidade de quota (`5h` + semanal `7d`), contexto utilizado, modelo ativo e nível de esforço (`effort`), estado do agente, modo de execução, workspace/VCS, custo estimado, RAM e muito mais — com temas `capsule`, `retro` e `minimal`, suporte a Nerd Fonts ou emojis e i18n (`pt`, `us`, `zh-tw`, `jp`).
 
 <p align="center">
   <img src="Agy-Statusbar.png" alt="Amostra da Agy Statusbar" style="max-width:100%;height:auto;border-radius:8px;">
@@ -12,32 +12,42 @@ Exibe em tempo real: quota de API, contexto utilizado, modelo ativo, branch Git,
 
 ## ✨ Recursos
 
+### Itens clássicos
 | Item | Descrição |
 |---|---|
-| 📂 **Projeto** | Nome do diretório de trabalho atual |
-| 🌿 **Git** | Branch atual + `*` se houver alterações pendentes |
-| 🤖 **Modelo** | Modelo ativo com cor específica por provedor (Gemini 🔵, Claude 🟠, GPT 🟢) |
-| 📊 **Contexto** | % do context window utilizado + barra de progresso com alerta de cores |
-| 🪙 **Tokens** | Tokens usados / tamanho total do context window |
-| ⚡ **Disponibilidade** | Quota real restante do modelo ativo (via daemon local) |
-| ⏳ **Reset Quota** | Tempo até o próximo reset de quota |
-| 💻 **RAM** | Consumo de memória do processo do Agy CLI |
+| 📂 **Projeto** (`project-path`) | Nome do diretório ativo (`workspace.current_dir` / `cwd`) |
+| 🌿 **Git** (`git-branch`) | Branch atual + `*` se houver alterações (respeita `vcs.type` do payload) |
+| 🤖 **Modelo** (`model-name`) | Modelo ativo + `effort` com cor por família (Gemini 4 🔵, Orchestrator 🟣, Claude 🟠, GPT 🟢) |
+| 📊 **Contexto** (`context-used`) | `%` do context window utilizado + barra de progresso semântica |
+| 🪙 **Tokens** (`token-count`) | Tokens de entrada / tamanho do context window |
+| ⚡ **Cota** (`quota`) | Cota `5h` e semanal `7d` lida direto do payload `stdin` (Gemini / `3p`) |
+| ⏳ **Reset** (`quota-reset-countdown`) | Contagem regressiva das janelas `5h` e `7d` |
+| 💻 **RAM** (`memory-usage`) | Consumo de memória RSS do processo do Agy CLI |
+
+### Itens nativos v1.5.x (opcionais / condicionais)
+| Item | Descrição |
+|---|---|
+| 🔄 **Estado** (`agent-state`) | Estado do agente (`working`, `tool_use`, `reviewing`, `error`, etc.; oculto em `idle` no layout padrão) |
+| 🔀 **Modo** (`cycle-mode`) | Modo Shift+Tab (`plan`, `accept-edits`, `auto`) quando ativo |
+| 🔒 **Sandbox** (`sandbox`) | Indicador exibido apenas quando o terminal sandbox estiver ativo |
+| 💰 **Custo** (`cost`) | Estimativa de gasto em USD (`cost.total_usd`) quando reportada |
+| 👑 **Plano** (`plan-tier`) | Tier de assinatura (`plan_tier`), habilitável em `footer.items` |
 
 ### 🎨 Tema Capsule (padrão)
 Cada item é renderizado como uma cápsula visual `(icon Label: Valor)` com fundo sutil e cores semânticas:
 
-```
-(📂 Projeto: meu-app ) (🌿 Git: main ) (🤖 Modelo: Claude Sonnet 4.6 (Thinking) )
-(📊 Contexto: 5.2% ▕░░░░░░░░░░▏ ) (🪙 Tokens: 55.0k / 1.0M ) (⚡ Disponibilidade: 80% ▕████████░░▏ ) (⏳ Reset Quota: 3h 29m ) (💻 RAM: 3MB )
+```text
+(📂 Projeto: meu-app ) (🌿 Git: main ) (🤖 Modelo: Gemini 4 Hydrogen [high] ) (📊 Contexto: 14.2% ▕█░░░░░░░▏ ) (🪙 Tokens: 50.0k / 1.0M )
+(⚡ Cota: 5h 78% ▕██████░░▏ · 7d 87% ) (🔀 Modo: Plano ) (🔄 Estado: Trabalhando ) (💻 RAM: 128MB ) (⏳ Reset: 5h 1h 41m · 7d 6d 6h )
 ```
 
 ### 🔠 Suporte a Nerd Fonts
-O projeto suporta nativamente [Nerd Fonts](https://www.nerdfonts.com/) para exibir ícones de terminal minimalistas e elegantes ao invés de emojis coloridos.
+O projeto suporta nativamente [Nerd Fonts](https://www.nerdfonts.com/) para exibir ícones minimalistas de terminal no lugar de emojis.
 
-Você pode ativá-lo respondendo `S` no instalador interativo, ou manualmente no `settings.json` definindo `"nerdFonts": true`:
+Você pode ativar respondendo `S` no instalador interativo, passando `--nerd-fonts`, ou definindo `"nerdFonts": true` em `~/.gemini/statusline_config.json`:
 
 ```json
-"ui": {
+{
   "statusline": {
     "nerdFonts": true
   }
@@ -48,7 +58,7 @@ Você pode ativá-lo respondendo `S` no instalador interativo, ou manualmente no
 
 **No Linux (Fedora/KDE/Ubuntu):**
 1. Baixe o pacote de sua fonte preferida (ex: `JetBrainsMono.tar.xz`) na página de [Releases do Nerd Fonts](https://github.com/ryanoasis/nerd-fonts/releases).
-2. Extraia os arquivos `.ttf` para a sua pasta de fontes locais: `~/.local/share/fonts/` (ou `/usr/share/fonts/` para sistema inteiro).
+2. Extraia os arquivos `.ttf` para `~/.local/share/fonts/` (ou `/usr/share/fonts/`).
 3. Atualize o cache de fontes:
    ```bash
    fc-cache -fv ~/.local/share/fonts/
@@ -57,9 +67,9 @@ Você pode ativá-lo respondendo `S` no instalador interativo, ou manualmente no
 
 **No Windows (Windows Terminal / VS Code):**
 1. Baixe a fonte `.zip` desejada em [nerdfonts.com](https://www.nerdfonts.com/font-downloads).
-2. Extraia o arquivo, selecione os arquivos de fonte, clique com o botão direito e selecione **"Instalar para todos os usuários"**.
-3. **No Windows Terminal:** Abra as Configurações (Ctrl + ,), clique no seu Perfil (ex: PowerShell ou Ubuntu), vá em *Aparência* -> *Fonte* e escolha a sua Nerd Font (ex: `JetBrainsMono NFM`).
-4. **No VS Code:** Vá em Configurações (Ctrl + ,), procure por `Terminal Font Family` e adicione `'JetBrainsMono Nerd Font'` na frente das demais.
+2. Extraia e instale as fontes (**Instalar para todos os usuários**).
+3. **No Windows Terminal:** *Configurações* (Ctrl + ,) -> Perfil -> *Aparência* -> *Fonte* -> `JetBrainsMono NFM`.
+4. **No VS Code:** *Configurações* (Ctrl + ,) -> `Terminal Font Family` -> adicione `'JetBrainsMono Nerd Font'`.
 
 ---
 
@@ -73,16 +83,16 @@ git clone https://github.com/rodrigomeneguet/agy-statusbar.git /tmp/agy-statusba
 ```
 
 > **ℹ️ Modo não-interativo (CI/automação):**
-> Para instalar sem prompts (sem Nerd Fonts por padrão), use:
 > ```bash
 > git clone https://github.com/rodrigomeneguet/agy-statusbar.git /tmp/agy-statusbar \
 >   && python3 /tmp/agy-statusbar/install.py --no-nerd-fonts \
 >   && rm -rf /tmp/agy-statusbar
 > ```
+> Também aceita `--nerd-fonts` ou a variável de ambiente `ENABLE_NERDFONTS=true|false`. Sem flags e sem TTY, preserva as preferências já salvas em `~/.gemini/statusline_config.json`.
 
 ### Manual
-1. Copie `statusline.py` para `~/.gemini/statusline.py`
-2. Adicione ao `~/.gemini/antigravity-cli/settings.json`:
+1. Copie `statusline.py` para `~/.gemini/statusline.py` (`chmod +x ~/.gemini/statusline.py`).
+2. Adicione **somente** o bloco oficial `statusLine` em `~/.gemini/antigravity-cli/settings.json`:
 
 ```json
 {
@@ -98,31 +108,38 @@ git clone https://github.com/rodrigomeneguet/agy-statusbar.git /tmp/agy-statusba
 
 ## ⚙️ Configuração
 
-### Personalizar itens exibidos
+Na v2.0.0, a configuração do CLI e as preferências visuais da barra ficam separadas para evitar alertas de schema no `agy`:
 
-No `~/.gemini/antigravity-cli/settings.json` ou `~/.gemini/settings.json`:
+- **`~/.gemini/antigravity-cli/settings.json`**: contém apenas o bloco oficial `statusLine` (`type`, `command`, `enabled`, `padding`, `stack_with_default`).
+- **`~/.gemini/statusline_config.json`**: centraliza as preferências da barra.
+
+**Ordem de prioridade:** `<projeto>/.gemini/settings.json` > `~/.gemini/statusline_config.json` > configurações legadas (`~/.gemini/settings.json`).
+
+### Exemplo de `~/.gemini/statusline_config.json`
 
 ```json
 {
-  "ui": {
-    "language": "pt",
-    "statusline": {
-      "theme": "capsule",
-      "nerdFonts": false,
-      "progressBarWidth": 10
-    },
-    "footer": {
-      "items": [
-        "project-path",
-        "git-branch",
-        "model-name",
-        "context-used",
-        "token-count",
-        "quota",
-        "quota-reset-countdown",
-        "memory-usage"
-      ]
-    }
+  "language": "pt",
+  "statusline": {
+    "theme": "capsule",
+    "nerdFonts": false,
+    "progressBarWidth": 8
+  },
+  "footer": {
+    "items": [
+      "project-path",
+      "git-branch",
+      "model-name",
+      "context-used",
+      "token-count",
+      "quota",
+      "cycle-mode",
+      "agent-state",
+      "sandbox",
+      "cost",
+      "memory-usage",
+      "quota-reset-countdown"
+    ]
   }
 }
 ```
@@ -146,17 +163,14 @@ No `~/.gemini/antigravity-cli/settings.json` ou `~/.gemini/settings.json`:
 
 ---
 
-## 🔍 Como funciona a Quota Real
+## 🔍 Como funciona a Quota (`v2.0.0`)
 
-O script detecta automaticamente o processo `agy` em execução via `ps auxww`, extrai a porta do servidor local gRPC e consulta o endpoint `GetUserStatus` para obter os dados reais de quota por modelo — sem precisar de tokens externos ou configuração adicional.
-
-O resultado é cacheado em `~/.gemini/tmp/real_quota_cache.json` por 30 segundos para não impactar a performance.
+1. **Payload-first (padrão):** O `statusline.py` lê o objeto `quota` diretamente do JSON enviado pelo Antigravity CLI via `stdin`, selecionando automaticamente o pool do modelo ativo (`gemini-5h` / `gemini-weekly` / variantes como `gemini-argon-wtu-weekly` para Gemini, ou `3p-5h` / `3p-weekly` para Claude/GPT), ignorando buckets com `disabled: true` e priorizando `reset_in_seconds` com fallback para `reset_time`.
+2. **Fallback no boot de sessão:** Se `quota` vier ausente no `stdin`, lê o cache local em `~/.gemini/tmp/real_quota_cache.json` (TTL de 30s) e, quando necessário, dispara uma atualização assíncrona via `agy usage --json` protegida por lock, backoff exponencial e `DISABLE_QUOTA_HOOK=1` — sem bloquear o redraw.
 
 ---
 
 ## 🎨 Cores semânticas
-
-As cores mudam automaticamente de acordo com o nível:
 
 | Faixa | Cor | Significado |
 |---|---|---|
@@ -165,15 +179,8 @@ As cores mudam automaticamente de acordo com o nível:
 | 25–49% | 🟠 Laranja | Alerta |
 | < 25% | 🔴 Vermelho | Crítico |
 
-- **Quota / Disponibilidade:** quanto maior, melhor (verde = muito quota)
+- **Quota / Disponibilidade:** quanto maior, melhor (verde = muita quota restante)
 - **Contexto utilizado:** quanto menor, melhor (verde = pouco uso)
-
----
-
-## 🤝 Créditos
-
-- Inspirado pela implementação de quota local do repositório [AndyAWD/antigravity-cli-statusline](https://github.com/AndyAWD/antigravity-cli-statusline)
-- Portado e expandido com tema capsule, suporte multilíngue, barra de progresso e cache por conversa
 
 ---
 

@@ -11,6 +11,27 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ---
 
+## [2.0.0] — 2026-12-02
+
+### ✅ Adicionado
+- **Cota 100% payload-first (contrato oficial Antigravity CLI `v1.5.x`):** leitura direta do objeto `quota` via `stdin` com exibição compacta simultânea da janela curta (`5h`) e semanal (`7d`), cores semânticas por janela e contagem regressiva de reset (`reset_in_seconds` preferencial com fallback para `reset_time`).
+- **Seleção inteligente de pools e variantes:** suporte automático aos pools Gemini (`gemini-5h`, `gemini-weekly`, variantes como `gemini-argon-wtu-weekly`) e third-party (`3p-5h`, `3p-weekly`), ignorando buckets com `disabled: true` e suportando `remaining_amount` além de `remaining_fraction`.
+- **Fallback assíncrono via `agy usage --json`:** quando `quota` está ausente no `stdin` (boot inicial), consulta `~/.gemini/tmp/real_quota_cache.json` (TTL 30s) e agenda atualização em background com lock, backoff exponencial e guard anti-loop `DISABLE_QUOTA_HOOK=1` sem bloquear o redraw.
+- **Novos campos e itens opcionais do payload `v1.5.x`:** suporte a `agent-state`, `cycle-mode`, `cost`, `plan-tier` e `sandbox` (exibido apenas quando ativo), com ícones Nerd Font + emoji, traduções em `pt`, `us`, `zh-tw` e `jp`, rótulos compactos (`Cota` / `Reset`) e ordenação equilibrada para manter os blocos principais estáveis em 2 linhas.
+- **Workspace, VCS e esforço do modelo:** resolução de projeto e `git` via `workspace.current_dir` / `cwd`, respeito a `vcs.type` (evitando subprocesso `git` fora de repositórios Git), exibição compacta de `model.effort` e detecção de cor para **Gemini 4 (Hydrogen/Argon/Carbon/Neon)** e **Orchestrator**.
+
+### 🔄 Alterado
+- **Separação de configuração no `install.py`:** grava apenas o bloco oficial `statusLine` em `~/.gemini/antigravity-cli/settings.json` (preservando `padding`, `stack_with_default`, etc.) e centraliza as preferências visuais em `~/.gemini/statusline_config.json`, sem escrever `ui.statusline.*` nos `settings.json` do CLI.
+- **Prioridade de configuração em `get_settings()`:** `<projeto>/.gemini/settings.json` > `~/.gemini/statusline_config.json` > arquivos legados (`~/.gemini/settings.json`, `~/.gemini/antigravity-cli/settings.json`).
+- **Null-safety completa no boot:** tratamento seguro de `model: null`, `conversation_id: ""` (sem criar cache `ctx_default.json`), `context_window.current_usage: null`, `context_window_size: 0` e fallback via `remaining_percentage`.
+- **Zero vazamento de privacidade:** campos como `email` e `transcript_path` nunca são gravados em cache ou logs (`stderr`).
+
+### ❌ Removido
+- **Descoberta legada de daemon local:** removidas integralmente `find_agy_processes()` (`ps auxww`), `get_listening_ports()` (`lsof`) e `request_user_status()` (POST HTTPS/SSL para `127.0.0.1` / `GetUserStatus`).
+- **Fallback hardcoded de modelo:** removido `"Gemini 3.5 Flash (Medium)"` em favor de rótulo neutro localizado quando `model` é `null`.
+
+---
+
 ## [1.4.0] — 2026-06-01
 
 ### ✅ Corrigido
