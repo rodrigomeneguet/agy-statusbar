@@ -1,16 +1,14 @@
-"""Comprehensive tests for statusline.py"""
+"""Comprehensive tests for statusline.py (v2.0.0 / Antigravity CLI v1.5.x)."""
+from datetime import datetime, timedelta, timezone
+from io import StringIO
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone, timedelta
-from io import StringIO
-from unittest.mock import MagicMock, patch, mock_open, call
+from unittest.mock import MagicMock, mock_open, patch
 
-import pytest
-
-# Add parent directory to path so we can import statusline
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import statusline
 
@@ -59,7 +57,7 @@ class TestFormatTokens:
 
 
 # ==============================================================================
-# get_git_branch
+# get_git_branch & resolve_vcs_display
 # ==============================================================================
 class TestGetGitBranch:
     @patch("subprocess.run")
@@ -81,37 +79,22 @@ class TestGetGitBranch:
         assert result == "main*"
 
     @patch("subprocess.run")
-    def test_clean_branch_no_asterisk(self, mock_run):
+    def test_passes_cwd_when_dir_exists(self, mock_run, tmp_path: Path):
         mock_run.side_effect = [
-            MagicMock(returncode=0, stdout="feature-x\n"),
+            MagicMock(returncode=0, stdout="feat/x\n"),
             MagicMock(returncode=0, stdout=""),
         ]
-        result = statusline.get_git_branch("pt")
-        assert result == "feature-x"
+        result = statusline.get_git_branch("pt", cwd=str(tmp_path))
+        assert result == "feat/x"
+        assert mock_run.call_args_list[0].kwargs["cwd"] == str(tmp_path)
 
     @patch("subprocess.run")
-    def test_git_not_installed_pt(self, mock_run):
+    def test_git_not_installed_all_langs(self, mock_run):
         mock_run.side_effect = FileNotFoundError
-        result = statusline.get_git_branch("pt")
-        assert result == "Sem controle de versão"
-
-    @patch("subprocess.run")
-    def test_git_not_installed_us(self, mock_run):
-        mock_run.side_effect = FileNotFoundError
-        result = statusline.get_git_branch("us")
-        assert result == "No VC"
-
-    @patch("subprocess.run")
-    def test_git_not_installed_zh_tw(self, mock_run):
-        mock_run.side_effect = FileNotFoundError
-        result = statusline.get_git_branch("zh-tw")
-        assert result == "無版本控制"
-
-    @patch("subprocess.run")
-    def test_git_not_installed_jp(self, mock_run):
-        mock_run.side_effect = FileNotFoundError
-        result = statusline.get_git_branch("jp")
-        assert result == "バージョン管理なし"
+        assert statusline.get_git_branch("pt") == "Sem controle de versão"
+        assert statusline.get_git_branch("us") == "No VC"
+        assert statusline.get_git_branch("zh-tw") == "無版本控制"
+        assert statusline.get_git_branch("jp") == "バージョン管理なし"
 
     @patch("subprocess.run")
     def test_git_timeout(self, mock_run):
@@ -128,669 +111,650 @@ class TestGetGitBranch:
         result = statusline.get_git_branch("pt")
         assert result == "feature/JIRA-123"
 
-    @patch("subprocess.run")
-    def test_empty_branch_output(self, mock_run):
-        mock_run.return_value = MagicMock(returncode=0, stdout="\n")
-        result = statusline.get_git_branch("pt")
-        # Empty branch name should still work
-        assert isinstance(result, str)
+
+class TestResolveWorkspaceAndVcs:
+    def test_workspace_priority_current_dir_over_cwd(self):
+        data = {
+            "cwd": "/tmp/start",
+            "workspace": {"current_dir": "/tmp/current", "project_dir": "/tmp/proj"},
+        }
+        assert statusline.resolve_workspace_dir(data) == "/tmp/current"
+
+    def test_workspace_fallback_to_cwd(self):
+        data = {"cwd": "/tmp/start", "workspace": {}}
+        assert statusline.resolve_workspace_dir(data) == "/tmp/start"
+
+    @patch("statusline.get_git_branch")
+    def test_vcs_non_git_skips_git_subprocess(self, mock_git):
+        result = statusline.resolve_vcs_display({"vcs": {"type": "jj"}}, "pt", "/tmp/x")
+        assert result == "jj"
+        mock_git.assert_not_called()
+
+    @patch("statusline.get_git_branch")
+    def test_vcs_null_skips_git_subprocess(self, mock_git):
+        result = statusline.resolve_vcs_display({"vcs": None}, "pt", "/tmp/x")
+        assert result == "Sem controle de versão"
+        mock_git.assert_not_called()
+
+    @patch("statusline.get_git_branch")
+    def test_full_cli_payload_without_vcs_skips_git(self, mock_git):
+        result = statusline.resolve_vcs_display(
+            {"product": "antigravity", "agent_state": "idle"},
+            "us",
+            "/tmp/x",
+        )
+        assert result == "No VC"
+        mock_git.assert_not_called()
+
+    @patch("statusline.get_git_branch", return_value="main*")
+    def test_vcs_git_runs_git_in_workspace_dir(self, mock_git):
+        result = statusline.resolve_vcs_display(
+            {"vcs": {"type": "git"}},
+            "pt",
+            "/tmp/repo",
+        )
+        assert result == "main*"
+        mock_git.assert_called_once_with("pt", cwd="/tmp/repo")
 
 
 # ==============================================================================
 # get_cli_memory_mb
 # ==============================================================================
 class TestGetCliMemoryMb:
-    @patch("os.path.exists")
+    @patch("os.path.exists", return_value=True)
     @patch("builtins.open", new_callable=mock_open, read_data="VmRSS:\t  12345 kB\n")
     def test_reads_from_parent_process(self, mock_file, mock_exists):
-        mock_exists.return_value = True
-        result = statusline.get_cli_memory_mb()
-        assert result == 12  # 12345 // 1024
+        assert statusline.get_cli_memory_mb() == 12
 
-    @patch("os.path.exists")
+    @patch("os.path.exists", return_value=True)
     @patch("builtins.open", new_callable=mock_open, read_data="")
     def test_no_vm_info_returns_zero(self, mock_file, mock_exists):
-        mock_exists.return_value = True
-        result = statusline.get_cli_memory_mb()
-        assert result == 0
+        assert statusline.get_cli_memory_mb() == 0
 
-    @patch("os.path.exists")
+    @patch("os.path.exists", return_value=False)
     def test_proc_not_found_returns_zero(self, mock_exists):
-        mock_exists.return_value = False
-        result = statusline.get_cli_memory_mb()
-        assert result == 0
+        assert statusline.get_cli_memory_mb() == 0
 
-    @patch("os.path.exists")
+    @patch("os.path.exists", return_value=True)
     @patch("builtins.open", side_effect=PermissionError)
     def test_permission_error_returns_zero(self, mock_file, mock_exists):
-        mock_exists.return_value = True
-        result = statusline.get_cli_memory_mb()
-        assert result == 0
+        assert statusline.get_cli_memory_mb() == 0
 
 
 # ==============================================================================
-# get_semantic_color
+# get_semantic_color & make_progress_bar
 # ==============================================================================
 class TestGetSemanticColor:
-    def test_high_percentage_normal(self):
-        assert statusline.get_semantic_color(80, reverse=False) == statusline.RED
-
-    def test_medium_high_normal(self):
-        assert statusline.get_semantic_color(60, reverse=False) == statusline.ORANGE
-
-    def test_medium_low_normal(self):
-        assert statusline.get_semantic_color(30, reverse=False) == statusline.YELLOW
-
-    def test_low_percentage_normal(self):
+    def test_normal_thresholds(self):
         assert statusline.get_semantic_color(10, reverse=False) == statusline.GREEN
-
-    def test_high_percentage_reverse(self):
-        assert statusline.get_semantic_color(80, reverse=True) == statusline.GREEN
-
-    def test_medium_high_reverse(self):
-        assert statusline.get_semantic_color(60, reverse=True) == statusline.YELLOW
-
-    def test_medium_low_reverse(self):
-        assert statusline.get_semantic_color(30, reverse=True) == statusline.ORANGE
-
-    def test_low_percentage_reverse(self):
-        assert statusline.get_semantic_color(10, reverse=True) == statusline.RED
-
-    def test_boundary_25(self):
         assert statusline.get_semantic_color(25, reverse=False) == statusline.YELLOW
-
-    def test_boundary_50(self):
         assert statusline.get_semantic_color(50, reverse=False) == statusline.ORANGE
-
-    def test_boundary_75(self):
         assert statusline.get_semantic_color(75, reverse=False) == statusline.RED
 
-    def test_zero(self):
-        assert statusline.get_semantic_color(0, reverse=False) == statusline.GREEN
-
-    def test_100(self):
-        assert statusline.get_semantic_color(100, reverse=False) == statusline.RED
-
-    def test_negative(self):
-        color = statusline.get_semantic_color(-10, reverse=False)
-        assert color == statusline.GREEN
+    def test_reverse_thresholds(self):
+        assert statusline.get_semantic_color(80, reverse=True) == statusline.GREEN
+        assert statusline.get_semantic_color(60, reverse=True) == statusline.YELLOW
+        assert statusline.get_semantic_color(30, reverse=True) == statusline.ORANGE
+        assert statusline.get_semantic_color(10, reverse=True) == statusline.RED
 
 
-# ==============================================================================
-# make_progress_bar
-# ==============================================================================
 class TestMakeProgressBar:
-    def test_capsule_full(self):
-        bar = statusline.make_progress_bar(100, "capsule", 10, False)
-        assert "█" * 10 in bar
-
-    def test_capsule_empty(self):
-        bar = statusline.make_progress_bar(0, "capsule", 10, False)
-        assert "░" * 10 in bar
-
-    def test_capsule_half(self):
-        bar = statusline.make_progress_bar(50, "capsule", 10, False)
-        assert "█" * 5 in bar
-        assert "░" * 5 in bar
-
-    def test_retro_full(self):
-        bar = statusline.make_progress_bar(100, "retro", 10, False)
-        assert "■" * 10 in bar
-
-    def test_retro_empty(self):
-        bar = statusline.make_progress_bar(0, "retro", 10, False)
-        assert "□" * 10 in bar
-
-    def test_minimal(self):
-        bar = statusline.make_progress_bar(50, "minimal", 10, False)
-        assert "●" in bar
-
-    def test_over_100_clamped(self):
-        bar = statusline.make_progress_bar(150, "capsule", 10, False)
-        assert "█" * 10 in bar
-
-    def test_negative_clamped(self):
-        bar = statusline.make_progress_bar(-50, "capsule", 10, False)
-        assert "░" * 10 in bar
-
-    def test_width_1(self):
-        bar = statusline.make_progress_bar(50, "capsule", 1, False)
-        assert ("█" in bar) or ("░" in bar)
-
-    def test_width_20(self):
-        bar = statusline.make_progress_bar(50, "capsule", 20, False)
-        assert "█" * 10 in bar
-        assert "░" * 10 in bar
-
-    def test_contains_reset(self):
-        bar = statusline.make_progress_bar(50, "capsule", 10, False)
-        assert statusline.RESET in bar
+    def test_themes_and_clamping(self):
+        assert "█" * 10 in statusline.make_progress_bar(150, "capsule", 10, False)
+        assert "░" * 10 in statusline.make_progress_bar(-50, "capsule", 10, False)
+        assert "■" * 10 in statusline.make_progress_bar(100, "retro", 10, False)
+        assert "□" * 10 in statusline.make_progress_bar(0, "retro", 10, False)
+        assert "●" in statusline.make_progress_bar(50, "minimal", 10, False)
 
 
 # ==============================================================================
 # get_model_color
 # ==============================================================================
 class TestGetModelColor:
-    def test_claude(self):
-        color = statusline.get_model_color("Claude Sonnet 4.6")
-        assert color != statusline.BLUE
+    def test_claude_and_anthropic_names(self):
+        assert statusline.get_model_color("Claude Sonnet 5.5") == "\033[38;2;221;80;19m"
+        assert statusline.get_model_color("Claude Opus 5.5") == "\033[38;2;221;80;19m"
 
-    def test_gemini(self):
-        color = statusline.get_model_color("Gemini 3.5 Flash")
-        assert color == "\033[38;2;71;150;227m"
+    def test_gemini_4_variants(self):
+        gemini_blue = "\033[38;2;71;150;227m"
+        assert statusline.get_model_color("Gemini 4 Hydrogen (High)") == gemini_blue
+        assert statusline.get_model_color("Gemini 4 Argon (Medium)") == gemini_blue
+        assert statusline.get_model_color("Gemini 4 Carbon (Low)") == gemini_blue
+        assert statusline.get_model_color("Gemini 4 Neon (XHigh)") == gemini_blue
+
+    def test_orchestrator(self):
+        assert statusline.get_model_color("Orchestrator (Neon)") == statusline.MAGENTA
 
     def test_gpt(self):
-        color = statusline.get_model_color("GPT-4o")
-        assert color != statusline.BLUE
+        assert statusline.get_model_color("GPT-5") == "\033[38;2;116;170;156m"
+        assert statusline.get_model_color("ChatGPT Plus") == "\033[38;2;116;170;156m"
 
-    def test_chatgpt(self):
-        color = statusline.get_model_color("ChatGPT Plus")
-        assert color != statusline.BLUE
-
-    def test_unknown_model(self):
-        color = statusline.get_model_color("SomeRandomModel")
-        assert color == statusline.BLUE
-
-    def test_none_input(self):
-        color = statusline.get_model_color(None)
-        assert color == statusline.BLUE
-
-    def test_empty_string(self):
-        color = statusline.get_model_color("")
-        assert color == statusline.BLUE
+    def test_unknown_and_none(self):
+        assert statusline.get_model_color("SomeRandomModel") == statusline.BLUE
+        assert statusline.get_model_color(None) == statusline.BLUE
+        assert statusline.get_model_color("") == statusline.BLUE
 
 
 # ==============================================================================
-# strip_ansi
+# strip_ansi & get_display_width
 # ==============================================================================
-class TestStripAnsi:
-    def test_no_ansi(self):
-        assert statusline.strip_ansi("hello world") == "hello world"
-
-    def test_basic_sgr(self):
-        result = statusline.strip_ansi("\033[31mred\033[0m")
-        assert result == "red"
-
-    def test_bold_and_color(self):
-        result = statusline.strip_ansi("\033[1m\033[32mgreen\033[0m")
-        assert result == "green"
-
-    def test_256_color(self):
-        result = statusline.strip_ansi("\033[38;5;196mred\033[0m")
-        assert result == "red"
-
-    def test_rgb_color(self):
-        result = statusline.strip_ansi("\033[38;2;255;0;0mred\033[0m")
-        assert result == "red"
-
-    def test_empty_string(self):
+class TestStripAnsiAndWidth:
+    def test_strip_ansi(self):
+        assert statusline.strip_ansi("\033[38;2;255;0;0mred\033[0m") == "red"
         assert statusline.strip_ansi("") == ""
 
-    def test_multiple_sequences(self):
-        result = statusline.strip_ansi("\033[31mred\033[0m normal \033[32mgreen\033[0m")
-        assert result == "red normal green"
-
-
-# ==============================================================================
-# get_display_width
-# ==============================================================================
-class TestGetDisplayWidth:
-    def test_ascii(self):
+    def test_get_display_width(self):
         assert statusline.get_display_width("hello") == 5
-
-    def test_empty(self):
-        assert statusline.get_display_width("") == 0
-
-    def test_nerd_font_pua(self):
-        # PUA character (U+E725 = nf-dev-git)
-        width = statusline.get_display_width("\ue725")
-        assert width == 2
-
-    def test_supplementary_pua(self):
-        # Supplementary PUA (U+F0000)
-        width = statusline.get_display_width("\U000f0000")
-        assert width == 2
-
-    def test_emoji(self):
-        width = statusline.get_display_width("📂")
-        assert width == 2
-
-    def test_mixed_ascii_and_emoji(self):
-        width = statusline.get_display_width("ab📂")
-        assert width == 4
-
-    def test_ansi_stripped(self):
-        # get_display_width expects already-stripped strings
-        stripped = statusline.strip_ansi("\033[31mhello\033[0m")
-        width = statusline.get_display_width(stripped)
-        assert width == 5
+        assert statusline.get_display_width("\ue725") == 2
+        assert statusline.get_display_width("\U000f0000") == 2
+        assert statusline.get_display_width("📂") == 2
+        assert statusline.get_display_width("ab📂") == 4
+        # Variation selector should not add extra column width
+        assert statusline.get_display_width("⚙️") == 2
 
 
 # ==============================================================================
-# format_reset_time
+# format_reset_seconds & format_reset_time
 # ==============================================================================
 class TestFormatResetTime:
-    def test_now(self):
+    def test_format_reset_seconds(self):
+        assert statusline.format_reset_seconds(0) == "now"
+        assert statusline.format_reset_seconds(120) == "2m"
+        assert statusline.format_reset_seconds(3600) == "1h"
+        assert statusline.format_reset_seconds(5400) == "1h 30m"
+        assert statusline.format_reset_seconds(90000) == "1d 1h"
+        assert statusline.format_reset_seconds(86400) == "1d"
+
+    def test_now_and_past(self):
         now = datetime.now(timezone.utc)
-        result = statusline.format_reset_time(now.isoformat().replace("+00:00", "Z"))
-        assert result == "now"
+        assert statusline.format_reset_time(now.isoformat().replace("+00:00", "Z")) == "now"
+        past = now - timedelta(hours=1)
+        assert statusline.format_reset_time(past.isoformat().replace("+00:00", "Z")) == "now"
 
-    def test_minutes(self):
-        future = datetime.now(timezone.utc) + timedelta(minutes=30)
-        result = statusline.format_reset_time(future.isoformat().replace("+00:00", "Z"))
-        assert "m" in result
+    def test_epoch_zero_sentinel_returns_empty(self):
+        assert statusline.format_reset_time("1970-01-01T00:00:00Z") == ""
 
-    def test_hours(self):
-        future = datetime.now(timezone.utc) + timedelta(hours=2)
-        result = statusline.format_reset_time(future.isoformat().replace("+00:00", "Z"))
-        assert "h" in result
-
-    def test_days(self):
-        future = datetime.now(timezone.utc) + timedelta(days=1, hours=5)
-        result = statusline.format_reset_time(future.isoformat().replace("+00:00", "Z"))
-        assert "d" in result
+    def test_future_hours_and_days(self):
+        future_h = datetime.now(timezone.utc) + timedelta(hours=2)
+        assert "h" in statusline.format_reset_time(future_h.isoformat().replace("+00:00", "Z"))
+        future_d = datetime.now(timezone.utc) + timedelta(days=1, hours=5)
+        assert "d" in statusline.format_reset_time(future_d.isoformat().replace("+00:00", "Z"))
 
     def test_invalid_format(self):
-        result = statusline.format_reset_time("not-a-date")
-        assert result == ""
-
-    def test_past_time(self):
-        past = datetime.now(timezone.utc) - timedelta(hours=1)
-        result = statusline.format_reset_time(past.isoformat().replace("+00:00", "Z"))
-        assert result == "now"
-
-    def test_exactly_one_hour(self):
-        future = datetime.now(timezone.utc) + timedelta(hours=1)
-        result = statusline.format_reset_time(future.isoformat().replace("+00:00", "Z"))
-        assert result == "1h"
-
-    def test_exactly_one_day(self):
-        future = datetime.now(timezone.utc) + timedelta(days=1)
-        result = statusline.format_reset_time(future.isoformat().replace("+00:00", "Z"))
-        assert "d" in result
+        assert statusline.format_reset_time("not-a-date") == ""
 
 
 # ==============================================================================
-# get_settings
+# get_settings (priority: project > statusline_config.json > legacy)
 # ==============================================================================
 class TestGetSettings:
-    @patch("os.path.expanduser")
-    @patch("os.path.exists")
-    @patch("builtins.open", new_callable=mock_open)
-    def test_reads_global_settings(self, mock_file, mock_exists, mock_expand):
-        mock_expand.return_value = "/home/user"
-        mock_exists.side_effect = lambda p: "settings.json" in p and "antigravity" not in p
-        mock_file.return_value.read.return_value = '{"ui": {"language": "us"}}'
-        settings = statusline.get_settings()
-        assert settings.get("ui", {}).get("language") == "us"
+    def test_priority_order_project_over_statusline_config_over_legacy(self, tmp_path: Path):
+        fake_home = tmp_path / "home"
+        (fake_home / ".gemini" / "antigravity-cli").mkdir(parents=True)
+        project_dir = tmp_path / "proj"
+        (project_dir / ".gemini").mkdir(parents=True)
 
-    @patch("os.path.expanduser")
-    @patch("os.path.exists")
-    def test_no_settings_files(self, mock_exists, mock_expand):
-        mock_expand.return_value = "/home/user"
-        mock_exists.return_value = False
-        settings = statusline.get_settings()
+        # Legacy global + cli settings
+        (fake_home / ".gemini" / "settings.json").write_text(
+            json.dumps({"ui": {"language": "us", "statusline": {"theme": "minimal", "progressBarWidth": 8}}}),
+            encoding="utf-8",
+        )
+        (fake_home / ".gemini" / "antigravity-cli" / "settings.json").write_text(
+            json.dumps({"ui": {"language": "jp"}}),
+            encoding="utf-8",
+        )
+
+        # Dedicated statusline_config.json overrides legacy
+        (fake_home / ".gemini" / "statusline_config.json").write_text(
+            json.dumps(
+                {
+                    "language": "zh-tw",
+                    "statusline": {"theme": "retro", "nerdFonts": True},
+                    "footer": {"items": ["model-name", "quota"]},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        # Project settings overrides statusline_config.json
+        (project_dir / ".gemini" / "settings.json").write_text(
+            json.dumps({"ui": {"language": "pt"}}),
+            encoding="utf-8",
+        )
+
+        with patch("os.path.expanduser", return_value=str(fake_home)):
+            settings = statusline.get_settings(project_dir=str(project_dir))
+
+        assert settings["ui"]["language"] == "pt"
+        assert settings["ui"]["statusline"]["theme"] == "retro"
+        assert settings["ui"]["statusline"]["nerdFonts"] is True
+        assert settings["ui"]["statusline"]["progressBarWidth"] == 8
+        assert settings["ui"]["footer"]["items"] == ["model-name", "quota"]
+
+    def test_no_settings_files(self, tmp_path: Path):
+        with patch("os.path.expanduser", return_value=str(tmp_path)):
+            settings = statusline.get_settings(project_dir=str(tmp_path))
         assert settings == {}
 
-    @patch("os.path.expanduser")
-    @patch("os.path.exists")
-    @patch("builtins.open", new_callable=mock_open)
-    def test_project_settings_override(self, mock_file, mock_exists, mock_expand):
-        mock_expand.return_value = "/home/user"
-        # No global settings, only project settings
-        def exists_side_effect(p):
-            if p == "/home/user/.gemini/settings.json":
-                return False
-            if p == "/home/user/.gemini/antigravity-cli/settings.json":
-                return False
-            if p.endswith("/.gemini/settings.json"):
-                return True
-            return False
-        mock_exists.side_effect = exists_side_effect
-        mock_file.return_value.read.return_value = '{"ui": {"language": "jp"}}'
-        settings = statusline.get_settings()
-        assert settings.get("ui", {}).get("language") == "jp"
-
-    @patch("os.path.expanduser")
-    @patch("os.path.exists")
-    @patch("builtins.open")
-    def test_corrupted_json(self, mock_file, mock_exists, mock_expand):
-        mock_expand.return_value = "/home/user"
-        mock_exists.return_value = True
-        mock_file.side_effect = json.JSONDecodeError("err", "", 0)
-        settings = statusline.get_settings()
+    def test_corrupted_json_handled_gracefully(self, tmp_path: Path):
+        fake_home = tmp_path / "home"
+        (fake_home / ".gemini").mkdir(parents=True)
+        (fake_home / ".gemini" / "statusline_config.json").write_text("{bad json", encoding="utf-8")
+        with patch("os.path.expanduser", return_value=str(fake_home)):
+            settings = statusline.get_settings(project_dir=str(tmp_path))
         assert settings == {}
 
 
 # ==============================================================================
-# find_agy_processes
+# Quota selection & agy usage --json fallback
 # ==============================================================================
-class TestFindAgyProcesses:
+class TestQuotaSelection:
+    def test_gemini_5h_and_weekly_and_argon_variant(self):
+        quota = {
+            "gemini-5h": {"remaining_fraction": 0.78, "reset_in_seconds": 6060},
+            "gemini-weekly": {"remaining_fraction": 0.87, "reset_in_seconds": 520000},
+            "gemini-argon-wtu-weekly": {"remaining_fraction": 0.42, "reset_in_seconds": 360000},
+            "3p-5h": {"remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z"},
+            "3p-weekly": {"remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z"},
+        }
+
+        # Hydrogen should ignore argon-specific bucket
+        hydro = statusline._select_quota_windows(quota, "Gemini 4 Hydrogen (High)")
+        assert int(hydro["5h"]["remaining_percentage"]) == 78
+        assert hydro["weekly"]["id"] == "gemini-weekly"
+        assert int(hydro["weekly"]["remaining_percentage"]) == 87
+        assert hydro["5h"]["refreshes_in"] == "1h 41m"
+
+        # Argon should prefer gemini-argon-wtu-weekly for weekly
+        argon = statusline._select_quota_windows(quota, "Gemini 4 Argon (Medium)")
+        assert argon["weekly"]["id"] == "gemini-argon-wtu-weekly"
+        assert int(argon["weekly"]["remaining_percentage"]) == 42
+
+    def test_third_party_pool_selection(self):
+        quota = {
+            "gemini-5h": {"remaining_fraction": 0.25, "reset_in_seconds": 1800},
+            "gemini-weekly": {"remaining_fraction": 0.50, "reset_in_seconds": 86400},
+            "3p-5h": {"remaining_fraction": 0.90, "reset_in_seconds": 7200},
+            "3p-weekly": {"remaining_fraction": 0.95, "reset_in_seconds": 172800},
+        }
+        res = statusline._select_quota_windows(quota, "Claude Sonnet 5.5 (High)")
+        assert res["5h"]["id"] == "3p-5h"
+        assert int(res["5h"]["remaining_percentage"]) == 90
+        assert res["weekly"]["id"] == "3p-weekly"
+        assert int(res["weekly"]["remaining_percentage"]) == 95
+
+    def test_disabled_buckets_are_ignored(self):
+        quota = {
+            "gemini-5h": {"remaining_fraction": 0.10, "disabled": True, "reset_in_seconds": 600},
+            "gemini-weekly": {"remaining_fraction": 0.80, "reset_in_seconds": 86400},
+        }
+        res = statusline._select_quota_windows(quota, "Gemini 4 Hydrogen")
+        assert "5h" not in res
+        assert int(res["weekly"]["remaining_percentage"]) == 80
+
+    def test_remaining_amount_and_reset_in_seconds_preference(self):
+        future = (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat().replace("+00:00", "Z")
+        quota = {
+            "future-5h": {
+                "remaining_amount": 30,
+                "limit": 100,
+                "reset_in_seconds": 900,
+                "reset_time": future,
+            }
+        }
+        res = statusline._select_quota_windows(quota, "Unknown New Model")
+        assert int(res["5h"]["remaining_percentage"]) == 30
+        assert res["5h"]["refreshes_in"] == "15m"
+
+    def test_parse_usage_json_from_real_v15_shape(self):
+        usage_payload = {
+            "status": "SUCCESS",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "buckets": [
+                                {
+                                    "id": "gemini-weekly",
+                                    "window": "weekly",
+                                    "remaining_fraction": 0.8675,
+                                    "reset_time": "2026-12-08T20:15:28Z",
+                                },
+                                {
+                                    "id": "gemini-5h",
+                                    "window": "5h",
+                                    "remaining_fraction": 0.7847,
+                                    "reset_time": "2026-12-02T15:49:43Z",
+                                },
+                            ],
+                        },
+                        {
+                            "name": "Claude and GPT models",
+                            "buckets": [
+                                {
+                                    "id": "3p-weekly",
+                                    "window": "weekly",
+                                    "remaining_fraction": 1,
+                                    "reset_time": "1970-01-01T00:00:00Z",
+                                },
+                                {
+                                    "id": "3p-5h",
+                                    "window": "5h",
+                                    "remaining_fraction": 1,
+                                    "reset_time": "1970-01-01T00:00:00Z",
+                                },
+                            ],
+                        },
+                    ]
+                },
+            },
+        }
+        buckets = statusline.parse_usage_json(usage_payload)
+        assert set(buckets.keys()) == {"gemini-weekly", "gemini-5h", "3p-weekly", "3p-5h"}
+        assert buckets["gemini-5h"]["window"] == "5h"
+
     @patch("subprocess.run")
-    def test_finds_agy_process(self, mock_run):
+    def test_fetch_live_quota_sets_disable_hook_env(self, mock_run):
         mock_run.return_value = MagicMock(
             returncode=0,
-            stdout="user  12345  0.5  0.3 123456 78901 ?  Sl   10:00   0:01 agy --csrf_token=abc123\n"
+            stdout=json.dumps(
+                {
+                    "command": {
+                        "data": {
+                            "groups": [
+                                {
+                                    "buckets": [
+                                        {
+                                            "id": "gemini-5h",
+                                            "window": "5h",
+                                            "remaining_fraction": 0.75,
+                                            "reset_time": "2026-12-02T16:00:00Z",
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            ),
         )
-        result = statusline.find_agy_processes()
-        assert len(result) >= 1
-        assert result[0]["pid"] == 12345
-        assert result[0]["csrf_token"] == "abc123"
+        res = statusline.fetch_live_quota()
+        assert res is not None
+        assert "buckets" in res
+        assert mock_run.call_args.kwargs["env"]["DISABLE_QUOTA_HOOK"] == "1"
 
-    @patch("subprocess.run")
-    def test_finds_antigravity_process(self, mock_run):
-        mock_run.return_value = MagicMock(
-            returncode=0,
-            stdout="user  12345  0.5  0.3 123456 78901 ?  Sl   10:00   0:01 python antigravity-cli\n"
+    def test_quota_fallback_reads_cache_and_throttles_spawn(self, tmp_path: Path):
+        cache_dir = tmp_path / ".gemini" / "tmp"
+        cache_dir.mkdir(parents=True)
+        cache_file = cache_dir / "real_quota_cache.json"
+        cache_file.write_text(
+            json.dumps(
+                {
+                    "updatedAt": int(time.time() * 1000),
+                    "buckets": {
+                        "gemini-5h": {"remaining_fraction": 0.65, "reset_in_seconds": 1800},
+                        "gemini-weekly": {"remaining_fraction": 0.85, "reset_in_seconds": 86400},
+                    },
+                }
+            ),
+            encoding="utf-8",
         )
-        result = statusline.find_agy_processes()
-        assert len(result) >= 1
+        with patch("subprocess.Popen") as mock_popen:
+            windows = statusline._resolve_quota_windows({}, "Gemini 4 Hydrogen", str(cache_dir))
+            mock_popen.assert_not_called()
+        assert int(windows["5h"]["remaining_percentage"]) == 65
+        assert int(windows["weekly"]["remaining_percentage"]) == 85
 
-    @patch("subprocess.run")
-    def test_finds_language_server(self, mock_run):
-        mock_run.return_value = MagicMock(
-            returncode=0,
-            stdout="user  12345  0.5  0.3 123456 78901 ?  Sl   10:00   0:01 language_server --port=50051\n"
+    def test_quota_backoff_blocks_repeated_spawn(self, tmp_path: Path):
+        state_path = tmp_path / "quota_fetch_state.json"
+        state_path.write_text(
+            json.dumps({"in_flight_since": 0.0, "failures": 2, "next_retry_at": time.time() + 120}),
+            encoding="utf-8",
         )
-        result = statusline.find_agy_processes()
-        assert len(result) >= 1
+        assert statusline._is_quota_fetch_throttled(str(state_path)) is True
 
-    @patch("subprocess.run")
-    def test_no_processes_found(self, mock_run):
-        mock_run.return_value = MagicMock(returncode=0, stdout="USER       PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\n")
-        result = statusline.find_agy_processes()
-        assert result == []
-
-    @patch("subprocess.run")
-    def test_ps_command_fails(self, mock_run):
-        mock_run.side_effect = FileNotFoundError
-        result = statusline.find_agy_processes()
-        assert result == []
-
-    @patch("subprocess.run")
-    def test_sorted_by_score(self, mock_run):
-        mock_run.return_value = MagicMock(
-            returncode=0,
-            stdout=(
-                "user  11111  0.5  0.3 123456 78901 ?  Sl   10:00   0:01 language_server --port=50051\n"
-                "user  22222  0.5  0.3 123456 78901 ?  Sl   10:00   0:01 agy --csrf_token=tok1\n"
-            )
+    def test_legacy_models_cache_fallback(self, tmp_path: Path):
+        cache_dir = tmp_path / ".gemini" / "tmp"
+        cache_dir.mkdir(parents=True)
+        (cache_dir / "real_quota_cache.json").write_text(
+            json.dumps(
+                {
+                    "updatedAt": int(time.time() * 1000),
+                    "models": {
+                        "gemini4hydrogen": {"remaining_percentage": 55.0, "refreshes_in": "2h"},
+                    },
+                }
+            ),
+            encoding="utf-8",
         )
-        result = statusline.find_agy_processes()
-        if len(result) >= 2:
-            assert result[0]["score"] >= result[1]["score"]
+        windows = statusline._resolve_quota_windows({}, "Gemini 4 Hydrogen", str(cache_dir))
+        assert windows["other"]["remaining_percentage"] == 55.0
 
-    @patch("subprocess.run")
-    def test_penalty_for_app_bundle(self, mock_run):
-        mock_run.return_value = MagicMock(
-            returncode=0,
-            stdout="user  12345  0.5  0.3 123456 78901 ?  Sl   10:00   0:01 /Applications/Antigravity.app/Contents/MacOS/antigravity\n"
-        )
-        result = statusline.find_agy_processes()
-        # Should still find it but with penalty
-        assert isinstance(result, list)
+    def test_run_fetch_quota_cli_success_and_backoff(self, tmp_path: Path):
+        fake_home = tmp_path / "home"
+        with (
+            patch("os.path.expanduser", side_effect=lambda p: p.replace("~", str(fake_home))),
+            patch(
+                "statusline.fetch_live_quota",
+                return_value={"buckets": {"gemini-5h": {"remaining_fraction": 0.8}}, "updatedAt": 123},
+            ),
+        ):
+            assert statusline._run_fetch_quota_cli() == 0
+
+        cache_file = fake_home / ".gemini" / "tmp" / "real_quota_cache.json"
+        assert cache_file.exists()
+
+        with (
+            patch("os.path.expanduser", side_effect=lambda p: p.replace("~", str(fake_home))),
+            patch("statusline.fetch_live_quota", return_value=None),
+        ):
+            assert statusline._run_fetch_quota_cli() == 0
+
+        state_file = fake_home / ".gemini" / "tmp" / "quota_fetch_state.json"
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        assert state["failures"] == 1
+        assert state["next_retry_at"] > time.time()
+
+    def test_trigger_background_quota_fetch_spawns_with_hook_guard(self, tmp_path: Path):
+        cache_dir = tmp_path / "tmp"
+        cache_dir.mkdir()
+        with (
+            patch("subprocess.Popen") as mock_popen,
+            patch.dict(os.environ, {}, clear=True),
+        ):
+            statusline._trigger_background_quota_fetch(str(cache_dir))
+            mock_popen.assert_called_once()
+            assert mock_popen.call_args.kwargs["env"]["DISABLE_QUOTA_HOOK"] == "1"
 
 
 # ==============================================================================
-# get_listening_ports
+# main() integration tests for Antigravity CLI v1.5.x
 # ==============================================================================
-class TestGetListeningPorts:
-    @patch("subprocess.check_output")
-    def test_finds_ports(self, mock_check):
-        mock_check.return_value = "python3  12345  user  5u  IPv4  12345  0t0  TCP *:50051 (LISTEN)\n"
-        result = statusline.get_listening_ports(12345)
-        assert 50051 in result
+class TestMainV2:
+    def _run_main(self, payload: dict, settings: dict, tmp_path: Path) -> tuple[str, str]:
+        fake_home = tmp_path / "home"
+        (fake_home / ".gemini" / "tmp").mkdir(parents=True, exist_ok=True)
+        out = StringIO()
+        err = StringIO()
+        with (
+            patch("os.path.expanduser", side_effect=lambda p: p.replace("~", str(fake_home))),
+            patch("statusline.get_settings", return_value=settings),
+            patch("statusline.get_cli_memory_mb", return_value=128),
+            patch("sys.stdin", StringIO(json.dumps(payload))),
+            patch("sys.stdout", out),
+            patch("sys.stderr", err),
+            patch.dict(os.environ, {"DISABLE_QUOTA_HOOK": "1"}),
+        ):
+            statusline.main()
+        return statusline.strip_ansi(out.getvalue()), err.getvalue()
 
-    @patch("subprocess.check_output")
-    def test_multiple_ports(self, mock_check):
-        mock_check.return_value = (
-            "python3  12345  user  5u  IPv4  12345  0t0  TCP *:50051 (LISTEN)\n"
-            "python3  12345  user  6u  IPv4  12346  0t0  TCP *:8080 (LISTEN)\n"
-        )
-        result = statusline.get_listening_ports(12345)
-        assert 50051 in result
-        assert 8080 in result
-
-    @patch("subprocess.check_output")
-    def test_no_ports(self, mock_check):
-        mock_check.return_value = ""
-        result = statusline.get_listening_ports(12345)
-        assert result == []
-
-    @patch("subprocess.check_output")
-    def test_lsof_not_installed(self, mock_check):
-        mock_check.side_effect = FileNotFoundError
-        result = statusline.get_listening_ports(12345)
-        assert result == []
-
-    @patch("subprocess.check_output")
-    def test_sorted_output(self, mock_check):
-        mock_check.return_value = (
-            "python3  12345  user  5u  IPv4  12345  0t0  TCP *:8080 (LISTEN)\n"
-            "python3  12345  user  6u  IPv4  12346  0t0  TCP *:50051 (LISTEN)\n"
-        )
-        result = statusline.get_listening_ports(12345)
-        assert result == sorted(result)
-
-
-# ==============================================================================
-# request_user_status
-# ==============================================================================
-class TestRequestUserStatus:
-    @patch("urllib.request.urlopen")
-    def test_successful_request(self, mock_urlopen):
-        mock_response = MagicMock()
-        mock_response.read.return_value = json.dumps({"userStatus": {}}).encode()
-        mock_response.__enter__ = lambda s: s
-        mock_response.__exit__ = MagicMock(return_value=False)
-        mock_urlopen.return_value = mock_response
-        result = statusline.request_user_status(50051, "token123")
-        assert "userStatus" in result
-
-    @patch("urllib.request.urlopen")
-    def test_request_with_ssl_error(self, mock_urlopen):
-        import ssl
-        mock_urlopen.side_effect = ssl.SSLError("cert verify failed")
-        with pytest.raises(ssl.SSLError):
-            statusline.request_user_status(50051, "token123")
-
-    @patch("urllib.request.urlopen")
-    def test_request_timeout(self, mock_urlopen):
-        import socket
-        mock_urlopen.side_effect = socket.timeout("timed out")
-        with pytest.raises(socket.timeout):
-            statusline.request_user_status(50051, "token123")
-
-
-# ==============================================================================
-# main (integration)
-# ==============================================================================
-class TestMain:
-    def _make_input(self, **kwargs):
-        data = {
-            "model": {"display_name": "Gemini 3.5 Flash"},
+    def test_full_v15_payload_gemini4_5h_weekly_effort_state_mode_cost(self, tmp_path: Path):
+        repo_dir = tmp_path / "my-project"
+        repo_dir.mkdir()
+        payload = {
+            "cwd": str(repo_dir),
+            "conversation_id": "conv-abc-123",
+            "transcript_path": "/home/user/.gemini/antigravity/brain/conv-abc-123/transcript.jsonl",
+            "email": "secret-user@example.com",
+            "model": {
+                "id": "gemini-4-hydrogen-high",
+                "display_name": "Gemini 4 Hydrogen",
+                "effort": "high",
+            },
+            "workspace": {"current_dir": str(repo_dir), "project_dir": str(repo_dir)},
+            "version": "1.5.22",
+            "product": "antigravity",
             "context_window": {
                 "total_input_tokens": 50000,
                 "total_output_tokens": 10000,
-                "used_percentage": 5.0,
                 "context_window_size": 1048576,
+                "used_percentage": 14.2,
+                "current_usage": {"input_tokens": 20000, "output_tokens": 500},
             },
-            "terminal_width": 120,
-            "conversation_id": "test-conv-123",
+            "quota": {
+                "gemini-5h": {"remaining_fraction": 0.78, "reset_in_seconds": 3600},
+                "gemini-weekly": {"remaining_fraction": 0.87, "reset_in_seconds": 518400},
+            },
+            "agent_state": "working",
+            "vcs": {"type": "git"},
+            "cycle_mode": "plan",
+            "sandbox": {"enabled": True},
+            "plan_tier": "Pro",
+            "terminal_width": 200,
+            "cost": {"total_usd": 0.42, "estimated": False},
         }
-        data.update(kwargs)
-        return json.dumps(data)
-
-    @patch("statusline.get_cli_memory_mb", return_value=128)
-    @patch("statusline.get_git_branch", return_value="main")
-    @patch("statusline.get_settings", return_value={"ui": {"language": "pt", "statusline": {"theme": "capsule"}}})
-    @patch("sys.stdin", new_callable=StringIO)
-    def test_basic_output(self, mock_stdin, mock_settings, mock_git, mock_mem):
-        mock_stdin.write(self._make_input())
-        mock_stdin.seek(0)
-        statusline.main()
-
-    @patch("statusline.get_cli_memory_mb", return_value=0)
-    @patch("statusline.get_git_branch", return_value="main")
-    @patch("statusline.get_settings", return_value={"ui": {"language": "us"}})
-    @patch("sys.stdin", new_callable=StringIO)
-    def test_empty_input(self, mock_stdin, mock_settings, mock_git, mock_mem):
-        mock_stdin.write("")
-        mock_stdin.seek(0)
-        # Should return without error
-        statusline.main()
-
-    @patch("statusline.get_cli_memory_mb", return_value=0)
-    @patch("statusline.get_git_branch", return_value="main")
-    @patch("statusline.get_settings", return_value={})
-    @patch("sys.stdin", new_callable=StringIO)
-    def test_invalid_json(self, mock_stdin, mock_settings, mock_git, mock_mem):
-        mock_stdin.write("not json")
-        mock_stdin.seek(0)
-        # Should handle gracefully
-        statusline.main()
-
-    @patch("statusline.get_cli_memory_mb", return_value=64)
-    @patch("statusline.get_git_branch", return_value="dev*")
-    @patch("statusline.get_settings", return_value={"ui": {"language": "pt", "statusline": {"theme": "retro"}}})
-    @patch("sys.stdin", new_callable=StringIO)
-    def test_retro_theme(self, mock_stdin, mock_settings, mock_git, mock_mem):
-        mock_stdin.write(self._make_input())
-        mock_stdin.seek(0)
-        statusline.main()
-
-    @patch("statusline.get_cli_memory_mb", return_value=32)
-    @patch("statusline.get_git_branch", return_value="main")
-    @patch("statusline.get_settings", return_value={"ui": {"language": "pt", "statusline": {"theme": "minimal"}}})
-    @patch("sys.stdin", new_callable=StringIO)
-    def test_minimal_theme(self, mock_stdin, mock_settings, mock_git, mock_mem):
-        mock_stdin.write(self._make_input())
-        mock_stdin.seek(0)
-        statusline.main()
-
-    @patch("statusline.get_cli_memory_mb", return_value=64)
-    @patch("statusline.get_git_branch", return_value="main")
-    @patch("statusline.get_settings", return_value={"ui": {"language": "zh-tw", "statusline": {"theme": "capsule"}}})
-    @patch("sys.stdin", new_callable=StringIO)
-    def test_chinese_language(self, mock_stdin, mock_settings, mock_git, mock_mem):
-        mock_stdin.write(self._make_input())
-        mock_stdin.seek(0)
-        statusline.main()
-
-    @patch("statusline.get_cli_memory_mb", return_value=64)
-    @patch("statusline.get_git_branch", return_value="main")
-    @patch("statusline.get_settings", return_value={"ui": {"language": "jp", "statusline": {"theme": "capsule"}}})
-    @patch("sys.stdin", new_callable=StringIO)
-    def test_japanese_language(self, mock_stdin, mock_settings, mock_git, mock_mem):
-        mock_stdin.write(self._make_input())
-        mock_stdin.seek(0)
-        statusline.main()
-
-    @patch("statusline.get_cli_memory_mb", return_value=64)
-    @patch("statusline.get_git_branch", return_value="main")
-    @patch("statusline.get_settings", return_value={
-        "ui": {
-            "language": "pt",
-            "statusline": {"theme": "capsule", "nerdFonts": True},
-            "footer": {"items": ["git-branch", "model-name"]}
-        }
-    })
-    @patch("sys.stdin", new_callable=StringIO)
-    def test_custom_footer_items(self, mock_stdin, mock_settings, mock_git, mock_mem):
-        mock_stdin.write(self._make_input())
-        mock_stdin.seek(0)
-        statusline.main()
-
-    @patch("statusline.get_cli_memory_mb", return_value=64)
-    @patch("statusline.get_git_branch", return_value="main")
-    @patch("statusline.get_settings", return_value={"ui": {"language": "pt", "statusline": {"progressBarWidth": 20}}})
-    @patch("sys.stdin", new_callable=StringIO)
-    def test_wide_progress_bar(self, mock_stdin, mock_settings, mock_git, mock_mem):
-        mock_stdin.write(self._make_input())
-        mock_stdin.seek(0)
-        statusline.main()
-
-    @patch("statusline.get_cli_memory_mb", return_value=64)
-    @patch("statusline.get_git_branch", return_value="main")
-    @patch("statusline.get_settings", return_value={"ui": {"language": "pt"}})
-    @patch("sys.stdin", new_callable=StringIO)
-    def test_no_model_in_input(self, mock_stdin, mock_settings, mock_git, mock_mem):
-        data = {
-            "context_window": {"total_input_tokens": 1000, "used_percentage": 1.0, "context_window_size": 100000},
-            "terminal_width": 80,
-        }
-        mock_stdin.write(json.dumps(data))
-        mock_stdin.seek(0)
-        statusline.main()
-
-    @patch("statusline.get_cli_memory_mb", return_value=64)
-    @patch("statusline.get_git_branch", return_value="main")
-    @patch("statusline.get_settings", return_value={"ui": {"language": "pt"}})
-    @patch("sys.stdin", new_callable=StringIO)
-    def test_zero_tokens(self, mock_stdin, mock_settings, mock_git, mock_mem):
-        data = {
-            "model": {"display_name": "Test Model"},
-            "context_window": {"total_input_tokens": 0, "total_output_tokens": 0, "used_percentage": 0, "context_window_size": 0},
-            "terminal_width": 80,
-        }
-        mock_stdin.write(json.dumps(data))
-        mock_stdin.seek(0)
-        statusline.main()
-
-
-# ==============================================================================
-# fetch_live_quota (mocked)
-# ==============================================================================
-class TestFetchLiveQuota:
-    @patch("statusline.get_listening_ports", return_value=[50051])
-    @patch("statusline.find_agy_processes")
-    @patch("statusline.request_user_status")
-    def test_fetches_quota(self, mock_req, mock_find, mock_ports):
-        mock_find.return_value = [{"pid": 12345, "csrf_token": "tok", "score": 50, "kind": "cli"}]
-        mock_req.return_value = {
-            "userStatus": {
-                "cascadeModelConfigData": {
-                    "clientModelConfigs": [
-                        {
-                            "label": "Gemini 3.5 Flash",
-                            "modelOrAlias": {"model": "gemini-3.5-flash"},
-                            "quotaInfo": {"remainingFraction": 0.75, "resetTime": "2026-06-03T00:00:00Z"},
-                        }
+        settings = {
+            "ui": {
+                "language": "pt",
+                "statusline": {"theme": "capsule"},
+                "footer": {
+                    "items": [
+                        "agent-state",
+                        "cycle-mode",
+                        "sandbox",
+                        "project-path",
+                        "git-branch",
+                        "model-name",
+                        "context-used",
+                        "token-count",
+                        "quota",
+                        "quota-reset-countdown",
+                        "cost",
+                        "plan-tier",
+                        "memory-usage",
                     ]
-                }
+                },
             }
         }
-        result = statusline.fetch_live_quota()
-        assert result is not None
-        assert "models" in result
+        with patch("statusline.get_git_branch", return_value="feat/v2*"):
+            plain, err = self._run_main(payload, settings, tmp_path)
 
-    @patch("statusline.find_agy_processes", return_value=[])
-    def test_no_processes_returns_none(self, mock_find):
-        result = statusline.fetch_live_quota()
-        assert result is None
+        assert "Trabalhando" in plain
+        assert "Plano" in plain
+        assert "Ativo" in plain
+        assert "my-project" in plain
+        assert "feat/v2*" in plain
+        assert "Gemini 4 Hydrogen [high]" in plain
+        assert "14.2%" in plain
+        assert "50.0k / 1.0M" in plain
+        assert "5h 78%" in plain
+        assert "7d 87%" in plain
+        assert "5h 1h · 7d 6d" in plain
+        assert "$0.42" in plain
+        assert "Pro" in plain
+        assert "128MB" in plain
+        # Privacy: email and transcript_path must never appear in stdout, stderr, or cache
+        assert "secret-user@example.com" not in plain + err
+        assert "transcript.jsonl" not in plain + err
 
-    @patch("statusline.get_listening_ports", return_value=[])
-    @patch("statusline.find_agy_processes")
-    def test_no_ports_returns_none(self, mock_find, mock_ports):
-        mock_find.return_value = [{"pid": 12345, "csrf_token": "tok", "score": 50, "kind": "cli"}]
-        result = statusline.fetch_live_quota()
-        assert result is None
+    def test_third_party_model_and_disabled_bucket(self, tmp_path: Path):
+        payload = {
+            "model": {"id": "claude-sonnet-5-5-high", "display_name": "Claude Sonnet 5.5 (High)", "effort": "high"},
+            "context_window": {"total_input_tokens": 12000, "remaining_percentage": 90.0, "context_window_size": 200000},
+            "quota": {
+                "gemini-5h": {"remaining_fraction": 0.15, "reset_in_seconds": 900},
+                "3p-5h": {"remaining_fraction": 0.92, "reset_in_seconds": 7200},
+                "3p-weekly": {"remaining_fraction": 0.50, "disabled": True, "reset_in_seconds": 86400},
+            },
+            "terminal_width": 160,
+        }
+        with patch("statusline.get_git_branch", return_value="main"):
+            plain, _ = self._run_main(payload, {"ui": {"language": "us"}}, tmp_path)
 
+        # Effort '(High)' already in display_name -> should not duplicate '[high]'
+        assert "Claude Sonnet 5.5 (High)" in plain
+        assert "[high]" not in plain
+        # Computed from remaining_percentage=90 -> 10.0% used
+        assert "10.0%" in plain
+        # Selected 3p-5h (92%), ignored disabled 3p-weekly and gemini-5h
+        assert "5h 92%" in plain
+        assert "15%" not in plain
 
-# ==============================================================================
-# __main__ entry point
-# ==============================================================================
-class TestEntryPoint:
-    @patch("statusline.fetch_live_quota")
-    @patch("os.makedirs")
-    @patch("builtins.open", new_callable=mock_open)
-    @patch("sys.argv", ["statusline.py", "--fetch-quota"])
-    def test_fetch_quota_mode(self, mock_file, mock_makedirs, mock_fetch):
-        mock_fetch.return_value = {"models": {}, "updatedAt": 123}
-        # Simulate the __main__ block
-        import importlib
-        with patch.object(sys, "argv", ["statusline.py", "--fetch-quota"]):
-            # Directly test the logic
-            assert sys.argv[1] == "--fetch-quota"
-            cache = statusline.fetch_live_quota()
-            assert cache is not None
+    def test_session_boot_null_fields_and_empty_conversation_id(self, tmp_path: Path):
+        payload = {
+            "cwd": str(tmp_path),
+            "conversation_id": "",
+            "model": None,
+            "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 0,
+                "used_percentage": 0,
+                "current_usage": None,
+            },
+            "agent_state": "idle",
+            "sandbox": {"enabled": False},
+            "terminal_width": 120,
+        }
+        with patch("statusline.get_git_branch", return_value="No VC"):
+            plain, err = self._run_main(payload, {"ui": {"language": "pt"}}, tmp_path)
+
+        assert err == ""
+        assert "Sem modelo" in plain
+        assert "Gemini 3.5 Flash" not in plain
+        # Sandbox disabled and idle agent_state omitted under default footer
+        assert "Sandbox" not in plain
+        assert "Estado" not in plain
+        # Empty conversation_id must NOT create ctx_.json or ctx_default.json
+        tmp_dir = tmp_path / "home" / ".gemini" / "tmp"
+        assert list(tmp_dir.glob("ctx_*.json")) == []
+
+    def test_themes_i18n_nerdfonts_and_wrapping(self, tmp_path: Path):
+        payload = {
+            "model": {"display_name": "Gemini 4 Neon"},
+            "context_window": {"total_input_tokens": 1000, "context_window_size": 100000, "used_percentage": 1.0},
+            "quota": {"gemini-5h": {"remaining_fraction": 0.80, "reset_in_seconds": 1800}},
+            "terminal_width": 44,
+        }
+        with patch("statusline.get_git_branch", return_value="main"):
+            retro_plain, _ = self._run_main(
+                payload,
+                {"ui": {"language": "zh-tw", "statusline": {"theme": "retro", "nerdFonts": True}}},
+                tmp_path,
+            )
+            wide_payload = dict(payload, terminal_width=140)
+            minimal_plain, _ = self._run_main(
+                wide_payload,
+                {"ui": {"language": "jp", "statusline": {"theme": "minimal", "nerdFonts": False}}},
+                tmp_path,
+            )
+
+        assert "╔[" in retro_plain
+        assert "模型" in retro_plain
+        assert retro_plain.count("\n") >= 2
+        assert "│" in minimal_plain
+        assert "モデル" in minimal_plain
+        assert "●" in minimal_plain
+
+    def test_empty_and_invalid_json(self, tmp_path: Path):
+        out = StringIO()
+        with patch("sys.stdin", StringIO("")), patch("sys.stdout", out):
+            statusline.main()
+        assert out.getvalue() == ""
+
+        err = StringIO()
+        with patch("sys.stdin", StringIO("{bad")), patch("sys.stderr", err):
+            statusline.main()
+        assert "JSON decode error" in err.getvalue()

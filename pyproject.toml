@@ -1,7 +1,7 @@
 [project]
 name = "agy-statusbar"
-version = "1.4.0"
-description = "Premium statusbar for Agy CLI (Antigravity CLI) with quota tracking, context monitoring, and multi-theme support"
+version = "2.0.0"
+description = "Payload-first statusbar for Antigravity CLI (v1.5.x) with 5h/weekly quota tracking, context monitoring, and multi-theme support"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
