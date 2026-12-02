@@ -20,8 +20,8 @@ Exibe em tempo real: disponibilidade de quota (`5h` + semanal `7d`), contexto ut
 | 🤖 **Modelo** (`model-name`) | Modelo ativo + `effort` com cor por família (Gemini 4 🔵, Orchestrator 🟣, Claude 🟠, GPT 🟢) |
 | 📊 **Contexto** (`context-used`) | `%` do context window utilizado + barra de progresso semântica |
 | 🪙 **Tokens** (`token-count`) | Tokens de entrada / tamanho do context window |
-| ⚡ **Disponibilidade** (`quota`) | Quota `5h` e semanal `7d` lida direto do payload `stdin` (Gemini / `3p`) |
-| ⏳ **Reset Quota** (`quota-reset-countdown`) | Contagem regressiva das janelas `5h` e `7d` |
+| ⚡ **Cota** (`quota`) | Cota `5h` e semanal `7d` lida direto do payload `stdin` (Gemini / `3p`) |
+| ⏳ **Reset** (`quota-reset-countdown`) | Contagem regressiva das janelas `5h` e `7d` |
 | 💻 **RAM** (`memory-usage`) | Consumo de memória RSS do processo do Agy CLI |
 
 ### Itens nativos v1.5.x (opcionais / condicionais)
@@ -37,9 +37,8 @@ Exibe em tempo real: disponibilidade de quota (`5h` + semanal `7d`), contexto ut
 Cada item é renderizado como uma cápsula visual `(icon Label: Valor)` com fundo sutil e cores semânticas:
 
 ```text
-(🔄 Estado: Trabalhando ) (🔀 Modo: Plano ) (📂 Projeto: meu-app ) (🌿 Git: main )
-(🤖 Modelo: Gemini 4 Hydrogen [high] ) (📊 Contexto: 14.2% ▕█░░░░░░░░░▏ ) (🪙 Tokens: 50.0k / 1.0M )
-(⚡ Disponibilidade: 5h 78% ▕███████░░░▏ · 7d 87% ) (⏳ Reset Quota: 5h 1h 41m · 7d 6d 6h ) (💻 RAM: 128MB )
+(📂 Projeto: meu-app ) (🌿 Git: main ) (🤖 Modelo: Gemini 4 Hydrogen [high] ) (📊 Contexto: 14.2% ▕█░░░░░░░▏ ) (🪙 Tokens: 50.0k / 1.0M )
+(⚡ Cota: 5h 78% ▕██████░░▏ · 7d 87% ) (⏳ Reset: 5h 1h 41m · 7d 6d 6h ) (🔀 Modo: Plano ) (🔄 Estado: Trabalhando ) (💻 RAM: 128MB )
 ```
 
 ### 🔠 Suporte a Nerd Fonts
@@ -124,13 +123,10 @@ Na v2.0.0, a configuração do CLI e as preferências visuais da barra ficam sep
   "statusline": {
     "theme": "capsule",
     "nerdFonts": false,
-    "progressBarWidth": 10
+    "progressBarWidth": 8
   },
   "footer": {
     "items": [
-      "agent-state",
-      "cycle-mode",
-      "sandbox",
       "project-path",
       "git-branch",
       "model-name",
@@ -138,6 +134,9 @@ Na v2.0.0, a configuração do CLI e as preferências visuais da barra ficam sep
       "token-count",
       "quota",
       "quota-reset-countdown",
+      "cycle-mode",
+      "agent-state",
+      "sandbox",
       "cost",
       "memory-usage"
     ]

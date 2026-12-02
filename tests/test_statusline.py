@@ -659,9 +659,9 @@ class TestMainV2:
         assert "Gemini 4 Hydrogen [high]" in plain
         assert "14.2%" in plain
         assert "50.0k / 1.0M" in plain
-        assert "5h 78%" in plain
+        assert "Cota: 5h 78%" in plain
         assert "7d 87%" in plain
-        assert "5h 1h · 7d 6d" in plain
+        assert "Reset: 5h 1h · 7d 6d" in plain
         assert "$0.42" in plain
         assert "Pro" in plain
         assert "128MB" in plain

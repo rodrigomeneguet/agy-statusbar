@@ -49,9 +49,6 @@ _GEMINI_FAMILY_TOKENS = (
 _GEMINI_VARIANT_TOKENS = ("argon", "neon", "carbon", "hydrogen")
 
 DEFAULT_FOOTER_ITEMS = [
-    "agent-state",
-    "cycle-mode",
-    "sandbox",
     "project-path",
     "git-branch",
     "model-name",
@@ -59,6 +56,9 @@ DEFAULT_FOOTER_ITEMS = [
     "token-count",
     "quota",
     "quota-reset-countdown",
+    "cycle-mode",
+    "agent-state",
+    "sandbox",
     "cost",
     "memory-usage",
 ]
@@ -199,8 +199,8 @@ _ITEM_LABELS = {
         "model-name": "Modelo",
         "context-used": "Contexto",
         "token-count": "Tokens",
-        "quota": "Disponibilidade",
-        "quota-reset-countdown": "Reset Quota",
+        "quota": "Cota",
+        "quota-reset-countdown": "Reset",
         "memory-usage": "RAM",
         "agent-state": "Estado",
         "cycle-mode": "Modo",
@@ -214,8 +214,8 @@ _ITEM_LABELS = {
         "model-name": "Model",
         "context-used": "Context",
         "token-count": "Tokens",
-        "quota": "API Available",
-        "quota-reset-countdown": "API Reset in",
+        "quota": "Quota",
+        "quota-reset-countdown": "Reset",
         "memory-usage": "RAM",
         "agent-state": "State",
         "cycle-mode": "Mode",
@@ -229,8 +229,8 @@ _ITEM_LABELS = {
         "model-name": "模型",
         "context-used": "Context",
         "token-count": "Token",
-        "quota": "API 可用額度",
-        "quota-reset-countdown": "API 重置倒數",
+        "quota": "額度",
+        "quota-reset-countdown": "重置",
         "memory-usage": "記憶體",
         "agent-state": "狀態",
         "cycle-mode": "模式",
@@ -244,8 +244,8 @@ _ITEM_LABELS = {
         "model-name": "モデル",
         "context-used": "コンテキスト",
         "token-count": "トークン数",
-        "quota": "API 利用可能枠",
-        "quota-reset-countdown": "API リセットまで",
+        "quota": "クオータ",
+        "quota-reset-countdown": "リセット",
         "memory-usage": "メモリ",
         "agent-state": "状態",
         "cycle-mode": "モード",
@@ -1202,7 +1202,7 @@ def main() -> None:
         sl_config = ui_config.get("statusline") if isinstance(ui_config.get("statusline"), dict) else {}
         theme = str(sl_config.get("theme") or "capsule")
         nerd_fonts = bool(sl_config.get("nerdFonts", False))
-        progress_width = max(1, _safe_int(sl_config.get("progressBarWidth"), 10))
+        progress_width = max(1, _safe_int(sl_config.get("progressBarWidth"), 8))
 
         footer_cfg = ui_config.get("footer") if isinstance(ui_config.get("footer"), dict) else {}
         custom_footer = footer_cfg.get("items")
