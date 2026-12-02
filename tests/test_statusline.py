@@ -406,6 +406,20 @@ class TestQuotaSelection:
         assert int(res["5h"]["remaining_percentage"]) == 30
         assert res["5h"]["refreshes_in"] == "15m"
 
+    def test_bucket_percentage_omitted_fraction_with_valid_reset_is_zero(self):
+        assert statusline._bucket_percentage({"reset_in_seconds": 1800}) == 0.0
+        assert statusline._bucket_percentage({"reset_in_seconds": 0}) == 0.0
+        assert statusline._bucket_percentage({"reset_time": "2026-12-02T16:00:00Z"}) == 0.0
+        assert statusline._bucket_percentage({"reset_time": "1970-01-01T00:00:00Z"}) is None
+        assert statusline._bucket_percentage({}) is None
+
+        windows = statusline._select_quota_windows(
+            {"gemini-5h": {"reset_in_seconds": 900}},
+            "Gemini 4 Hydrogen",
+        )
+        assert windows["5h"]["remaining_percentage"] == 0.0
+        assert windows["5h"]["refreshes_in"] == "15m"
+
     def test_parse_usage_json_from_real_v15_shape(self):
         usage_payload = {
             "status": "SUCCESS",
@@ -758,3 +772,80 @@ class TestMainV2:
         with patch("sys.stdin", StringIO("{bad")), patch("sys.stderr", err):
             statusline.main()
         assert "JSON decode error" in err.getvalue()
+
+    def test_context_cache_restores_used_percentage_when_payload_has_zero(self, tmp_path: Path):
+        cache_dir = tmp_path / "tmp"
+        cache_dir.mkdir()
+        (cache_dir / "ctx_conv-zero.json").write_text(
+            json.dumps(
+                {
+                    "total_input_tokens": 50000,
+                    "total_output_tokens": 10000,
+                    "used_percentage": 14.2,
+                }
+            ),
+            encoding="utf-8",
+        )
+        payload = {
+            "conversation_id": "conv-zero",
+            "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "used_percentage": 0,
+                "context_window_size": 1048576,
+            },
+        }
+        total_in, ctx_size, used_pct = statusline._resolve_context_metrics(payload, str(cache_dir))
+        assert total_in == 50000
+        assert ctx_size == 1048576
+        assert used_pct == 14.2
+
+        # Fallback calculation when cache had tokens without used_percentage and payload sent used_percentage=0
+        (cache_dir / "ctx_conv-calc.json").write_text(
+            json.dumps({"total_input_tokens": 250000, "total_output_tokens": 5000}),
+            encoding="utf-8",
+        )
+        payload_calc = {
+            "conversation_id": "conv-calc",
+            "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "used_percentage": 0,
+                "context_window_size": 1000000,
+            },
+        }
+        total_in2, _, used_pct2 = statusline._resolve_context_metrics(payload_calc, str(cache_dir))
+        assert total_in2 == 250000
+        assert used_pct2 == 25.0
+
+    def test_capsule_preserves_bg_pill_across_internal_resets(self):
+        bg_pill = "\033[48;2;44;46;58m"
+        quota_val, quota_color, _ = statusline._format_quota_display(
+            {
+                "5h": {"remaining_percentage": 78.0, "refreshes_in": "1h"},
+                "weekly": {"remaining_percentage": 87.0, "refreshes_in": "6d"},
+            },
+            theme="capsule",
+            progress_width=8,
+            na_label="N/D",
+        )
+        for nerd_fonts in (True, False):
+            rendered = statusline._render_item(
+                "quota",
+                quota_val,
+                quota_color,
+                theme="capsule",
+                nerd_fonts=nerd_fonts,
+                lang_labels=statusline._ITEM_LABELS["pt"],
+            )
+            # Every internal RESET inside the pill body must be immediately followed by bg_pill
+            # until the final RESET closing pill_content before the right cap.
+            start_idx = rendered.index(bg_pill)
+            end_marker = f"{statusline.RESET}\033[38;2;44;46;58m"
+            end_idx = rendered.rindex(end_marker)
+            pill_inner = rendered[start_idx:end_idx]
+            parts = pill_inner.split(statusline.RESET)
+            assert len(parts) >= 4
+            for segment in parts[1:]:
+                assert segment.startswith(bg_pill)
+            assert rendered.endswith(statusline.RESET)

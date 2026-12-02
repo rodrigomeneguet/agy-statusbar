@@ -551,6 +551,24 @@ def _bucket_percentage(bucket: dict[str, Any]) -> float | None:
         except (ValueError, TypeError):
             return None
 
+    reset_in_sec = bucket.get("reset_in_seconds")
+    if reset_in_sec is not None and not isinstance(reset_in_sec, bool):
+        try:
+            if float(reset_in_sec) >= 0:
+                return 0.0
+        except (ValueError, TypeError):
+            pass
+
+    reset_time = bucket.get("reset_time")
+    if isinstance(reset_time, str) and reset_time.strip():
+        try:
+            ts = reset_time.strip().replace("Z", "+00:00")
+            reset_dt = datetime.fromisoformat(ts)
+            if reset_dt.year > 1970:
+                return 0.0
+        except ValueError:
+            pass
+
     return None
 
 
@@ -1081,7 +1099,7 @@ def _resolve_context_metrics(data: dict[str, Any], cache_dir: str) -> tuple[int,
                     if isinstance(cached_ctx, dict):
                         total_input = int(cached_ctx.get("total_input_tokens") or 0)
                         total_output = int(cached_ctx.get("total_output_tokens") or 0)
-                        if cached_ctx.get("used_percentage") is not None and used_pct_raw is None:
+                        if cached_ctx.get("used_percentage") is not None and used_pct_num == 0.0:
                             used_pct_num = float(cached_ctx["used_percentage"])
             except (FileNotFoundError, json.JSONDecodeError, ValueError, TypeError, OSError):
                 pass
@@ -1101,7 +1119,7 @@ def _resolve_context_metrics(data: dict[str, Any], cache_dir: str) -> tuple[int,
             except OSError as e:
                 _log(f"failed to write context cache: {e}")
 
-    if context_size > 0 and total_input > 0 and used_pct_num == 0.0 and used_pct_raw is None:
+    if context_size > 0 and total_input > 0 and used_pct_num == 0.0:
         used_pct_num = (total_input / context_size) * 100.0
 
     return total_input, context_size, max(0.0, min(100.0, used_pct_num))
@@ -1159,7 +1177,8 @@ def _render_item(
         content_str = f"{label}: {color}{BOLD}{value}{RESET}"
 
     if theme == "capsule":
-        pill_content = f"{bg_pill}{color}{icon}{RESET}{bg_pill} {content_str} "
+        pill_body = content_str.replace(RESET, f"{RESET}{bg_pill}")
+        pill_content = f"{bg_pill}{color}{icon}{RESET}{bg_pill} {pill_body} {RESET}"
         if nerd_fonts:
             return f"{fg_caps}{RESET}{pill_content}{fg_caps}{RESET}"
         return f"{fg_caps}({RESET}{pill_content}{fg_caps}){RESET}"
