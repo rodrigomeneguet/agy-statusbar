@@ -245,8 +245,8 @@ class TestStripAnsiAndWidth:
 
     def test_get_display_width(self):
         assert statusline.get_display_width("hello") == 5
-        assert statusline.get_display_width("\ue725") == 2
-        assert statusline.get_display_width("\U000f0000") == 2
+        assert statusline.get_display_width("\ue725") == 1
+        assert statusline.get_display_width("\U000f0000") == 1
         assert statusline.get_display_width("📂") == 2
         assert statusline.get_display_width("ab📂") == 4
         # Variation selector should not add extra column width

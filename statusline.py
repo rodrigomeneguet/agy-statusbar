@@ -738,14 +738,15 @@ def strip_ansi(s: str) -> str:
 
 
 def get_display_width(s: str) -> int:
-    """Calculate display width handling emojis, PUA, and East Asian characters."""
+    """Calculate display width handling emojis, PUA (Nerd Fonts), and East Asian characters."""
     width = 0
     for char in s:
         cp = ord(char)
         if unicodedata.combining(char) or cp in (0xFE0E, 0xFE0F, 0x200D):
             continue
+        # Nerd Fonts / Powerline PUA glyphs occupy 1 terminal cell (matches glibc wcwidth)
         if (0xE000 <= cp <= 0xF8FF) or (0xF0000 <= cp <= 0x10FFFD):
-            width += 2
+            width += 1
             continue
         if (0x1F000 <= cp <= 0x1F9FF) or (0x2600 <= cp <= 0x27BF):
             width += 2
@@ -1301,7 +1302,8 @@ def main() -> None:
 
         lang_labels = _ITEM_LABELS.get(lang) or _ITEM_LABELS["us"]
         raw_term_width = _safe_int(data.get("terminal_width"), 80)
-        term_width = max(40, (raw_term_width if raw_term_width > 0 else 80) - 4)
+        border_margin = 4 if theme == "retro" else 2
+        term_width = max(40, (raw_term_width if raw_term_width > 0 else 80) - border_margin)
 
         lines: list[str] = []
         current_line = ""
