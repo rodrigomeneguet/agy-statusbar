@@ -55,12 +55,12 @@ DEFAULT_FOOTER_ITEMS = [
     "context-used",
     "token-count",
     "quota",
-    "quota-reset-countdown",
     "cycle-mode",
     "agent-state",
     "sandbox",
     "cost",
     "memory-usage",
+    "quota-reset-countdown",
 ]
 
 

@@ -38,7 +38,7 @@ Cada item é renderizado como uma cápsula visual `(icon Label: Valor)` com fund
 
 ```text
 (📂 Projeto: meu-app ) (🌿 Git: main ) (🤖 Modelo: Gemini 4 Hydrogen [high] ) (📊 Contexto: 14.2% ▕█░░░░░░░▏ ) (🪙 Tokens: 50.0k / 1.0M )
-(⚡ Cota: 5h 78% ▕██████░░▏ · 7d 87% ) (⏳ Reset: 5h 1h 41m · 7d 6d 6h ) (🔀 Modo: Plano ) (🔄 Estado: Trabalhando ) (💻 RAM: 128MB )
+(⚡ Cota: 5h 78% ▕██████░░▏ · 7d 87% ) (🔀 Modo: Plano ) (🔄 Estado: Trabalhando ) (💻 RAM: 128MB ) (⏳ Reset: 5h 1h 41m · 7d 6d 6h )
 ```
 
 ### 🔠 Suporte a Nerd Fonts
@@ -133,12 +133,12 @@ Na v2.0.0, a configuração do CLI e as preferências visuais da barra ficam sep
       "context-used",
       "token-count",
       "quota",
-      "quota-reset-countdown",
       "cycle-mode",
       "agent-state",
       "sandbox",
       "cost",
-      "memory-usage"
+      "memory-usage",
+      "quota-reset-countdown"
     ]
   }
 }
